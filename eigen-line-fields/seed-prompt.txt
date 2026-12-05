@@ -1,0 +1,29 @@
+Build "Line Fields": a volume of short glowing strokes bounded by a 3D shape that turns in one seamless loop, in raw WebGL2, no libraries, one HTML file plus one engine script.
+
+What it looks like
+- On a near-black ground, a few thousand short straight strokes fill a cube. They sit mostly on the skin of the shape, thin out toward a dark hollow centre, cluster and brighten along the edges, and most of them stand upright. A soft bloom makes them glow. The cube turns slowly; the cursor tilts the view a little and brightens the strokes under it.
+
+The recipe
+- Shapes as signed distance fields plus an edge list: cube, pyramid and octahedron as plane lists; sphere, column and torus with their non-upright strokes running along the surface. Sample about 2600 candidate points, keep them with probability exp(−depth × 3.4) so the interior is carved out, put 26 strokes along each edge, and make 68% of strokes vertical, the rest tangent to the surface.
+- Draw every stroke as an instanced quad extruded in screen pixels: a core, a feathered edge and a gaussian halo, with round caps, so stroke width is a real control and survives a 4× export.
+- Bloom in half-float (three mip levels, 9-tap separable blur). Composite by polarity: if the ink is darker than the ground, paint (mix the ground toward the ink by coverage); otherwise glow (ground + 1 − exp(−light)). This lets the same field sit on paper.
+- Make motion a pure function of loop phase: spin is whole turns per loop, and wobble, breath and drift run whole cycles, so a recording of one loop is seamless.
+
+Colour cuts (ground / ink / glow)
+- Signal (default): #0a0a0a / #f61515 / #ffd9d4, glow
+- Ink: #0a0a0a / #6b6b6b / #fcfbf8, glow
+- Paper: #fcfbf8 / #2b2b2b / #000000, paint
+- Print: #fcfbf8 / #f61515 / #b80e0e, paint
+- Poster: #f61515 / #ffb3ad / #fcfbf8, glow
+- Study: #000000 / #2a4ec8 / #cfe0ff, glow
+
+Controls to expose
+- Compose: cut, shape (cube, pyramid, octahedron, sphere, column, torus, mark), seed with Reseed, Randomise that only picks among the cuts.
+- Field: density, hollow, edges, upright share, stroke length, width, size.
+- Light: glow, spread, brightness, ink, glow colour, ground.
+- Motion: loop length, spin, wobble, breath, drift, cursor strength.
+- View: frame (stage, 1:1, 16:9, 9:16, 4:5), tilt, turn, zoom.
+- Mark: any SVG dropped on the stage becomes the shape. Flatten its outlines into polygons and extrude them to a depth. If one outline contains all the others it is a plate and gets outline strokes only; the outlines inside it are the solid, and an outline inside those is a hole.
+- Export PNG at any size, a one-loop video, a GIF of exactly one loop, and a standalone HTML file with the engine and the configuration inlined.
+
+Credit: a study of two EigenCloud line loops, which EigenCloud ships as MP4s. Measure the look from video; ship none of it.

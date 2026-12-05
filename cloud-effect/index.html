@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="supermega-instrument-release" content="0.1.0-12fb065f84fe" />
+<title>SUPERMEGA — Cloud Effect</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' fill='%23f61515'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="../_kit/releases/0.1.0-12fb065f84fe/instrument.css" />
+<link rel="stylesheet" href="../_system/experiment-host.css" />
+<style>
+  /* The surface starts BELOW the fixed chrome. The selector carries
+     body[data-system] because the host sheet pins inset:0 at that specificity. */
+  .stage{position:fixed;inset:0;overflow:hidden;background:#0a0a0b;touch-action:none}
+  body[data-system="instrument"] .stage.instrument-renderer-surface{inset-block-start:var(--instrument-chrome-height)}
+  body[data-system="instrument"][data-instrument-embed="true"] .stage.instrument-renderer-surface{inset-block-start:0}
+  @media (max-width: 767px){
+    body[data-system="instrument"][data-controls="visible"] .stage.instrument-renderer-surface{inset-inline-end:0}
+  }
+  .stage canvas{display:block;cursor:crosshair}
+</style>
+<script src="/c.js" defer></script>
+</head>
+<body data-system="instrument" data-instrument-release="0.1.0-12fb065f84fe" data-instrument-polarity="ink" data-instrument-grid="off" data-instrument-grain="off" data-instrument-density="normal" data-instrument-motion="system" data-controls="visible">
+  <script>if(new URLSearchParams(location.search).get('instrument-embed')==='1')document.body.dataset.instrumentEmbed='true';</script>
+
+  <section class="stage instrument-renderer-surface" id="stage">
+    <canvas id="c" aria-label="Cloud Effect: a live fluid simulation. Wind blows smoke from an emitter across the frame; it curls, fills the box and fades. The cursor pushes the air."></canvas>
+  </section>
+
+  <header class="instrument-renderer-chrome">
+    <div class="instrument-renderer-chrome-zone experiment-brand"><span class="experiment-brand-mark" aria-hidden="true"></span><a data-crumb="root" href="https://supermega.design">SUPERMEGA</a><span class="experiment-brand-sep" aria-hidden="true">/</span><a href="../">EXPERIMENTS</a><span class="experiment-brand-sep" aria-hidden="true">/</span><span class="experiment-brand-here">CLOUD EFFECT</span></div>
+    <div class="instrument-renderer-chrome-zone instrument-renderer-chrome-zone--middle"><span>Live wind and smoke on the GPU. Study of the internet.dev header cloud.</span></div>
+    <div class="instrument-renderer-chrome-zone instrument-renderer-chrome-zone--end"><span class="instrument-renderer-meta">EX-FLUID-02</span><button type="button" class="instrument-action" id="b-defaults" title="Restore configuration defaults: the red wind">Defaults</button><button class="instrument-action" id="toggle" type="button">Controls</button></div>
+  </header>
+
+  <aside class="instrument-renderer-panel" id="panel" aria-label="Cloud Effect controls"></aside>
+
+  <div class="instrument-material-grid" aria-hidden="true"></div><div class="instrument-material-grain" aria-hidden="true"></div>
+
+<script src="../_kit/releases/0.1.0-12fb065f84fe/instrument-runtime.js"></script>
+<script src="../_system/adapters/adapter-core.js"></script>
+<script src="../_system/adapters/cloud-effect.js"></script>
+<script src="../_system/shell/panel.js"></script>
+<script src="../_system/shell/applicability.js"></script>
+<script src="../_system/shell/state.js"></script>
+<script src="../_system/shell/export.js"></script>
+<script src="../_system/shell/video.js"></script>
+<script src="../_system/shell/viewport.js"></script>
+<script src="../_system/shell/timeline.js"></script>
+<script src="../_system/shell/tool.js"></script>
+<script src="cloud-core.js"></script>
+
+<script>
+/* =============================================================================
+   Cloud Effect — page glue.
+
+   The engine owns the WebGL canvas and its own weather; the adapter owns the
+   configuration; the shell owns the panel, the state, the export, the stage
+   and the clock. What is left here: the pointer (engine input, never
+   configuration) and the frame renderer the shell exports and records from.
+
+   Credited study: the header cloud on internet.dev. Solver lineage: Pavel
+   Dobryakov's WebGL-Fluid-Simulation (MIT), after Jos Stam and Jamie Wong.
+   ========================================================================== */
+(() => {
+  const A = window.SUPERMEGA_INSTRUMENT_ADAPTERS.cloudEffect;
+  const E = window.SUPERMEGA_CLOUD_EFFECT;
+  const shell = window.SUPERMEGA_INSTRUMENT_SHELL;
+  const canvas = document.getElementById('c');
+
+  // The adapter applies a configuration while the shell is still booting,
+  // before the rest of this file exists: every slot it reaches for is a `let`.
+  let sayStatus = null;
+  let viewport = null;
+  let timeline = null;
+  const engine = E.createEngine(canvas, { onFrame: () => { if (sayStatus) sayStatus(); } });
+
+  const schema = A.schema;
+  const adapter = A.create({
+    applyConfiguration: (c) => {
+      engine.setConfig(c);
+      if (viewport) viewport.refresh('canvas.aspect');
+    },
+    clearRenderer: () => { engine.clear(); return { cleared: true }; },
+    createArtifact: (request) => {
+      const edge = request && Number.isFinite(request.longEdge) ? request.longEdge : 4096;
+      const png = engine.exportPNG(edge);
+      return { ...png, filename: `cloud-effect-${png.width}x${png.height}.png`, mime: 'image/png' };
+    },
+    hideControls: () => controller.setControls(false),
+    pause: () => { if (timeline) timeline.transport.pause(); return { paused: true }; },
+    resume: () => { if (timeline) timeline.transport.play(); return { paused: false }; },
+    showControls: () => controller.setControls(true),
+  });
+
+  engine.setConfig(adapter.getConfiguration());
+
+  /* ---------- the stage, the panel, the modules ---------- */
+  const artboard = () => engine.artifactSize(Math.max(schema.canvas.width, schema.canvas.height));
+  const page = {
+    bounds: artboard,
+    duration: () => 10,
+    // The engine paints its own ground, so the shell never fills one here.
+    renderFrame: (ctx, width, height) => engine.renderTo(ctx, width, height),
+    resize: (width, height) => engine.resizeTo(width, height),
+    speed: () => 1,
+    time: () => (timeline ? timeline.transport.time() : 0),
+  };
+
+  const tool = shell.mountTool({
+    adapter,
+    canvas,
+    defaults: () => A.defaults,
+    normalize: A.normalize,
+    onFrame: (transport) => engine.setPlaying(transport.playing()),
+    page,
+    panel: document.getElementById('panel'),
+    schema: A.schema,
+    stage: document.getElementById('stage'),
+  });
+  const controller = tool.controller;
+  viewport = tool.viewport;
+  timeline = tool.timeline;
+  controller.setRowOptions && controller.setRowOptions('export.format', ['png', 'jpg']);
+
+  let said = '';
+  sayStatus = () => {
+    engine.setPlaying(timeline.transport.playing());
+    const s = engine.getState();
+    const label = timeline.transport.playing() ? 'LIVE' : 'HELD';
+    const line = `${label} · GRID ${s.sim}`;
+    if (line === said) return;
+    said = line;
+    const load = controller.reportLoad(s.cells);
+    controller.status(`${line}${load && load.over ? ` — past ${load.budget} cells` : ''}`, load && load.over ? 'alert' : 'active');
+  };
+
+  document.getElementById('b-defaults').addEventListener('click', () => adapter.execute('reset-configuration'));
+
+  /* ---------- the pointer is engine input, never configuration ---------- */
+  // The simulation's y runs up; the screen's runs down.
+  const point = (event) => {
+    const rect = canvas.getBoundingClientRect();
+    engine.setPointer((event.clientX - rect.left) / rect.width, 1 - (event.clientY - rect.top) / rect.height);
+  };
+  canvas.addEventListener('pointermove', point, { passive: true });
+  canvas.addEventListener('pointerdown', point, { passive: true });
+  canvas.addEventListener('pointerleave', () => engine.setPointer(null));
+  canvas.addEventListener('pointercancel', () => engine.setPointer(null));
+
+  /* ---------- boot ---------- */
+  const instrumentState = window.SUPERMEGA_INSTRUMENT.createState();
+  instrumentState.appearance.grain = false;
+  instrumentState.shell.overviewVisible = false;
+  window.CLOUD_EFFECT_MATERIALS = window.SUPERMEGA_INSTRUMENT.enhance(document.body, instrumentState);
+  window.CLOUD_EFFECT_ADAPTER = adapter;
+  window.CLOUD_EFFECT_ENGINE = engine;
+  window.CLOUD_EFFECT_SHELL = { controller, timeline, viewport };
+  if (window.parent !== window) window.CLOUD_EFFECT_BRIDGE = window.SUPERMEGA_INSTRUMENT_ADAPTERS.core.installBridge(adapter);
+
+  viewport.fit();
+  engine.start();
+  sayStatus();
+  window.CLOUD_EFFECT_READY = true;
+})();
+</script>
+</body>
+</html>

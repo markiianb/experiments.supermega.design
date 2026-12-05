@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="supermega-instrument-release" content="0.1.0-12fb065f84fe" />
+<title>SUPERMEGA — Rhizome</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' fill='%23F61515'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="../_kit/releases/0.1.0-12fb065f84fe/instrument.css" />
+<link rel="stylesheet" href="../_system/experiment-host.css" />
+<style>
+  /* The surface starts BELOW the fixed chrome. The selector carries
+     body[data-system] because the host sheet pins inset:0 at that specificity. */
+  .stage{position:fixed;inset:0;overflow:hidden;background:#0b0b0a;touch-action:none}
+  body[data-system="instrument"] .stage.instrument-renderer-surface{inset-block-start:var(--instrument-chrome-height)}
+  body[data-system="instrument"][data-instrument-embed="true"] .stage.instrument-renderer-surface{inset-block-start:0}
+  @media (max-width: 767px){
+    body[data-system="instrument"][data-controls="visible"] .stage.instrument-renderer-surface{inset-inline-end:0}
+  }
+  .stage canvas{display:block;cursor:crosshair}
+  #credit a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+</style>
+<script src="/c.js" defer></script>
+</head>
+<body data-system="instrument" data-instrument-release="0.1.0-12fb065f84fe" data-instrument-polarity="ink" data-instrument-grid="off" data-instrument-grain="off" data-instrument-density="normal" data-instrument-motion="system" data-controls="visible">
+  <script>if(new URLSearchParams(location.search).get('instrument-embed')==='1')document.body.dataset.instrumentEmbed='true';</script>
+
+  <section class="stage instrument-renderer-surface" id="stage">
+    <canvas id="c" aria-label="Rhizome: a root and mycelium network. Move the cursor over the board to paint main roots; a soil of roots colonizes below and around your stroke."></canvas>
+  </section>
+
+  <header class="instrument-renderer-chrome">
+    <div class="instrument-renderer-chrome-zone experiment-brand"><span class="experiment-brand-mark" aria-hidden="true"></span><a data-crumb="root" href="https://supermega.design">SUPERMEGA</a><span class="experiment-brand-sep" aria-hidden="true">/</span><a href="../">EXPERIMENTS</a><span class="experiment-brand-sep" aria-hidden="true">/</span><span class="experiment-brand-here">RHIZOME</span></div>
+    <div class="instrument-renderer-chrome-zone instrument-renderer-chrome-zone--middle"><span id="credit">A root and mycelium network, grown by space colonization and finished with an ink stamp. Credited study of the <a href="https://www.emergence.com/" target="_blank" rel="noreferrer">emergence.com</a> hero.</span></div>
+    <div class="instrument-renderer-chrome-zone instrument-renderer-chrome-zone--end"><span class="instrument-renderer-meta">EX-RHIZOME-01</span><button type="button" class="instrument-action" id="b-defaults" title="Restore configuration defaults — the emergence hero">Defaults</button><button class="instrument-action" id="toggle" type="button">Controls</button></div>
+  </header>
+
+  <aside class="instrument-renderer-panel" id="panel" aria-label="Rhizome controls"></aside>
+
+  <div class="instrument-material-grid" aria-hidden="true"></div><div class="instrument-material-grain" aria-hidden="true"></div>
+
+<script src="../_kit/releases/0.1.0-12fb065f84fe/instrument-runtime.js"></script>
+<script src="../_system/adapters/adapter-core.js"></script>
+<script src="../_system/adapters/rhizome.js"></script>
+<script src="../_system/shell/panel.js"></script>
+<script src="../_system/shell/applicability.js"></script>
+<script src="../_system/shell/state.js"></script>
+<script src="../_system/shell/export.js"></script>
+<script src="../_system/shell/video.js"></script>
+<script src="../_system/shell/viewport.js"></script>
+<script src="../_system/shell/timeline.js"></script>
+<script src="../_system/shell/tool.js"></script>
+<script src="rhizome-core.js"></script>
+<script src="glue.js"></script>
+</body>
+</html>

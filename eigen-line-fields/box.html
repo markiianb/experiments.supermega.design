@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="supermega-instrument-release" content="0.1.0-d889c4e04356" />
+<title>eigen-line-fields — wireframe cube</title>
+<link rel="stylesheet" href="../_kit/releases/0.1.0-d889c4e04356/instrument.css" />
+<link rel="stylesheet" href="../_system/experiment-host.css" />
+<style>
+  body { cursor: crosshair; }
+  #stage { position: fixed; inset: 0; z-index: var(--instrument-z-base); background: #000; }
+  #stage canvas { display: block; width: 100%; height: 100%; }
+  .ui {
+    position: fixed; left: 14px; bottom: 12px; z-index: 10;
+    font: 11px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    color: rgba(150,180,255,.55); letter-spacing: .04em; pointer-events: none;
+    user-select: none; text-transform: uppercase;
+  }
+  .ui b { color: rgba(190,210,255,.85); font-weight: 600; }
+  .ui kbd {
+    font: inherit; color: #000; background: rgba(150,180,255,.7);
+    padding: 1px 5px; border-radius: 3px; pointer-events: auto;
+  }
+  .ui.red b { color: rgba(255,150,150,.9); }
+  .ui.red kbd { background: rgba(246,21,21,.85); color:#fff; }
+  a.back { color: rgba(150,180,255,.55); text-decoration: none; pointer-events: auto; }
+  a.back:hover { color: rgba(190,210,255,.95); }
+</style>
+<script type="importmap">{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" }}
+</script>
+<script src="/c.js" defer></script>
+</head>
+<body data-system="instrument" data-instrument-release="0.1.0-d889c4e04356" data-instrument-polarity="ink" data-instrument-grid="off" data-instrument-grain="off" data-instrument-density="normal" data-instrument-motion="system">
+<script>if(new URLSearchParams(location.search).get('instrument-embed')==='1')document.body.dataset.instrumentEmbed='true';</script>
+<div id="stage"><canvas id="c"></canvas></div>
+<div class="ui" id="ui">
+  <a class="back" href="index.html">&larr; lab</a> &nbsp;·&nbsp;
+  wireframe cube — <b>live</b>, cursor-orbited · <kbd>R</kbd> palette · <kbd>H</kbd> controls · wheel zoom · drag pan · <kbd>0</kbd> reset
+</div>
+<script src="../_kit/releases/0.1.0-d889c4e04356/instrument-runtime.js"></script>
+<script src="calibration.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+const stage = document.getElementById('stage');
+const canvas = document.getElementById('c');
+const ui = document.getElementById('ui');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// ---- config (everything the panel drives) -----------------------------------
+const PRESETS = {
+  blue: { lo: '#2a4ec8', hi: '#cfe0ff' },
+  red:  { lo: '#b01818', hi: '#ffd2cc' },
+};
+const C = {
+  // field (rebuild)
+  vol: 3200,          // volume-fill candidate count
+  hollow: 3.4,        // skin falloff exponent — higher = hollower core
+  edgePer: 26,        // strokes per cube edge
+  lenScale: 1,        // segment length multiplier
+  vShare: 0.68,       // share of vertical strokes
+  lo: PRESETS.blue.lo, hi: PRESETS.blue.hi,
+  // look (live)
+  opacity: 0.95,
+  bloomStrength: 0.95, bloomRadius: 0.45, bloomThreshold: 0.10,
+  pulse: 0.12,        // bloom breathing amplitude
+  lift: 0.35,         // bloom lift while the cursor is active
+  // motion (live)
+  spinSpeed: 0.0045, wobble: 0.12, parX: 0.9, parY: 0.5,
+  baseRX: -0.5, baseRY: 0.62,
+  camZ: 8.0,
+};
+let palName = location.search.includes('red') ? 'red' : 'blue';
+if (palName === 'red') { C.lo = PRESETS.red.lo; C.hi = PRESETS.red.hi; }
+
+// ---- renderer / scene -------------------------------------------------------
+// preserveDrawingBuffer so the PNG export can read the composited frame back.
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+renderer.setClearColor(0x000000, 1);
+const DPR = Math.min(2, window.devicePixelRatio || 1);
+renderer.setPixelRatio(DPR);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
+camera.position.set(0, 0, C.camZ);
+const view = { zoom: 1, x: 0, y: 0 };   // dolly zoom + pan, see applyView()
+
+const cube = new THREE.Group();
+scene.add(cube);
+
+// ---- build the segment field ------------------------------------------------
+const HALF = 1.5;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+function buildField() {
+  const positions = [];
+  const colors = [];
+  const lo = new THREE.Color(C.lo), hi = new THREE.Color(C.hi);
+  const tmp = new THREE.Color();
+
+  function seg(px, py, pz, dir, len, bright) {
+    const hx = dir[0] * len * 0.5, hy = dir[1] * len * 0.5, hz = dir[2] * len * 0.5;
+    positions.push(px - hx, py - hy, pz - hz, px + hx, py + hy, pz + hz);
+    tmp.copy(lo).lerp(hi, bright);
+    const r = tmp.r, g = tmp.g, b = tmp.b;
+    colors.push(r, g, b, r, g, b);
+  }
+
+  function skinBright(x, y, z) {
+    const d = HALF - Math.max(Math.abs(x), Math.abs(y), Math.abs(z));
+    return Math.exp(-d * C.hollow);
+  }
+
+  const AXES = { v: [0, 1, 0], h: [1, 0, 0], d: [0, 0, 1] };
+
+  // 1) VOLUME FILL — skin-biased scatter, interior carved hollow.
+  for (let i = 0; i < C.vol; i++) {
+    const bias = v => { const s = Math.sign(v) || 1; return s * Math.pow(Math.abs(v), 0.42); };
+    const x = bias(rand(-1, 1)) * HALF;
+    const y = bias(rand(-1, 1)) * HALF;
+    const z = bias(rand(-1, 1)) * HALF;
+
+    const sb = skinBright(x, y, z);
+    if (Math.random() > 0.08 + sb * 0.92) continue;
+    if (Math.random() < 0.12) continue;
+
+    const r = Math.random();
+    const hShare = (1 - C.vShare) * 0.69; // keep the h:d ratio of the source mix
+    const dir = r < C.vShare ? AXES.v : r < C.vShare + hShare ? AXES.h : AXES.d;
+    const len = rand(0.08, 0.30) * (0.65 + sb * 0.8) * C.lenScale;
+    const bright = Math.min(1, 0.10 + sb * 0.98 * rand(0.6, 1.1));
+    seg(x, y, z, dir, len, bright);
+  }
+
+  // 2) EDGE EMPHASIS — bright clusters along the 12 edges.
+  const corners = [-HALF, HALF];
+  const edges = [];
+  for (const a of corners) for (const b of corners) {
+    edges.push([['x', a], ['z', b]]);
+    edges.push([['x', a], ['y', b]]);
+    edges.push([['y', a], ['z', b]]);
+  }
+  for (const e of edges) {
+    for (let i = 0; i < C.edgePer; i++) {
+      let x = 0, y = 0, z = 0;
+      const free = !e.find(c => c[0] === 'x') ? 'x' : !e.find(c => c[0] === 'y') ? 'y' : 'z';
+      for (const [ax, val] of e) { if (ax === 'x') x = val; if (ax === 'y') y = val; if (ax === 'z') z = val; }
+      const t = rand(-HALF, HALF);
+      if (free === 'x') x = t; if (free === 'y') y = t; if (free === 'z') z = t;
+      x += rand(-0.05, 0.05); y += rand(-0.05, 0.05); z += rand(-0.05, 0.05);
+      if (Math.random() < 0.18) continue;
+      const dir = free === 'y' ? AXES.v : free === 'x' ? AXES.h : AXES.d;
+      const useEdgeDir = Math.random() < 0.7;
+      const d = useEdgeDir ? dir : (Math.random() < 0.6 ? AXES.v : AXES.h);
+      const len = rand(0.10, 0.26) * C.lenScale;
+      const bright = rand(0.75, 1.1);
+      seg(x, y, z, d, len, Math.min(1, bright));
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  return geo;
+}
+
+let geo = buildField();
+const mat = new THREE.LineBasicMaterial({
+  vertexColors: true,
+  transparent: true,
+  opacity: C.opacity,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+});
+let segments = new THREE.LineSegments(geo, mat);
+cube.add(segments);
+
+function rebuild() {
+  cube.remove(segments);
+  geo.dispose();
+  geo = buildField();
+  segments = new THREE.LineSegments(geo, mat);
+  cube.add(segments);
+}
+
+// ---- bloom ------------------------------------------------------------------
+let composer, bloom;
+function setupComposer(w, h) {
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloom = new UnrealBloomPass(new THREE.Vector2(w, h), C.bloomStrength, C.bloomRadius, C.bloomThreshold);
+  composer.addPass(bloom);
+  composer.setPixelRatio(DPR);
+}
+
+// ---- sizing (host-based: the docked panel narrows #stage) -------------------
+function resize() {
+  const w = stage.clientWidth || window.innerWidth;
+  const h = stage.clientHeight || window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  applyView();
+  if (!composer) setupComposer(w, h); else composer.setSize(w, h);
+}
+resize();
+addEventListener('resize', resize);
+if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(stage);
+
+// ---- pointer (orbit easing) -------------------------------------------------
+const pointer = { x: 0, y: 0, tx: 0, ty: 0, active: false };
+addEventListener('pointermove', e => {
+  if (e.target && e.target.closest && e.target.closest('#elf-panel, .instrument-renderer-chrome')) return;
+  const r = canvas.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return;
+  pointer.tx = ((e.clientX - r.left) / r.width) * 2 - 1;
+  pointer.ty = ((e.clientY - r.top) / r.height) * 2 - 1;
+  pointer.active = true;
+}, { passive: true });
+addEventListener('pointerleave', () => { pointer.active = false; });
+addEventListener('touchmove', e => {
+  if (e.touches[0]) {
+    const r = canvas.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return;
+    pointer.tx = ((e.touches[0].clientX - r.left) / r.width) * 2 - 1;
+    pointer.ty = ((e.touches[0].clientY - r.top) / r.height) * 2 - 1;
+    pointer.active = true;
+  }
+}, { passive: true });
+
+// ---- view (dolly = zoom, pan = camera slide in CSS px) ----------------------
+const viewInputs = {};
+const syncView = () => { for (const k in viewInputs) viewInputs[k].sync && viewInputs[k].sync(); };
+function applyView() {
+  const z = C.camZ / view.zoom;
+  const h = stage.clientHeight || window.innerHeight || 1;
+  const worldPerPx = (2 * z * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / h;
+  camera.position.set(-view.x * worldPerPx, view.y * worldPerPx, z);
+}
+function zoomBy(factor) { view.zoom = Math.min(8, Math.max(0.2, view.zoom * factor)); applyView(); syncView(); }
+function resetView() { view.zoom = 1; view.x = 0; view.y = 0; applyView(); syncView(); }
+ELF_CALIBRATION.installView({
+  stage,
+  onZoom: (factor) => zoomBy(factor),
+  onPan: (dx, dy) => { view.x += dx; view.y += dy; applyView(); syncView(); },
+  onReset: resetView,
+});
+applyView();
+
+// ---- palette ----------------------------------------------------------------
+const colorInputs = [];   // pickers, so presets can reflect into the panel
+function setPalette(name) {
+  palName = name;
+  C.lo = PRESETS[name].lo; C.hi = PRESETS[name].hi;
+  ui.classList.toggle('red', name === 'red');
+  for (const [inp, key] of colorInputs) inp.value = C[key];
+  rebuild();
+}
+if (palName === 'red') ui.classList.add('red');
+addEventListener('keydown', e => {
+  const t = e.target;
+  if (t && t.matches && t.matches('input, textarea, select, [contenteditable="true"]')) return;
+  if (e.key === 'r' || e.key === 'R') setPalette(palName === 'blue' ? 'red' : 'blue');
+});
+
+// ---- animation --------------------------------------------------------------
+let running = true;
+let t = 0;
+
+function animate() {
+  if (!running) return;
+  requestAnimationFrame(animate);
+
+  pointer.x += (pointer.tx - pointer.x) * 0.06;
+  pointer.y += (pointer.ty - pointer.y) * 0.06;
+
+  const motion = reduce ? 0 : 1;
+  t += C.spinSpeed * motion;
+
+  cube.rotation.y = C.baseRY + (motion ? t : 0) + pointer.x * C.parX;
+  cube.rotation.x = C.baseRX + Math.sin(motion ? t * 0.6 : 0) * C.wobble + pointer.y * C.parY;
+
+  const pulse = motion ? C.pulse * Math.sin(t * 1.7) : 0;
+  const lift = pointer.active ? C.lift : 0;
+  bloom.strength = C.bloomStrength + pulse + lift;
+
+  composer.render();
+}
+
+// ---- PNG export: re-render the visible stage at an integer scale, read back
+function exportPNG(scale) {
+  const s = Math.max(1, Math.round(scale || 1));
+  const w = stage.clientWidth || window.innerWidth;
+  const h = stage.clientHeight || window.innerHeight;
+  // GL lines stay one device pixel wide, so at s× they feed the bloom 1/s of
+  // the light; lift the strength by s for the capture so the halo matches the screen.
+  const savedStrength = bloom.strength;
+  bloom.strength = savedStrength * s;
+  renderer.setPixelRatio(s); renderer.setSize(w, h, false);
+  composer.setPixelRatio(s); composer.setSize(w, h);
+  composer.render();
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      bloom.strength = savedStrength;
+      renderer.setPixelRatio(DPR); composer.setPixelRatio(DPR);
+      resize();
+      composer.render();
+      blob ? resolve(blob) : reject(new Error('toBlob returned null'));
+    }, 'image/png');
+  });
+}
+
+function start() { if (!running) { running = true; animate(); } }
+function stop() { running = false; }
+document.addEventListener('visibilitychange', () => document.hidden ? stop() : start());
+
+animate();
+
+// ---- calibration panel ------------------------------------------------------
+ELF_CALIBRATION.build({
+  identity: 'SUPERMEGA / LINE FIELDS', meta: 'EX-LINE-01 · CUBE',
+  sections(b) {
+    const gLook = b.group('Look');
+    colorInputs.push([b.color(gLook, 'Low', () => C.lo, v => { C.lo = v; rebuild(); }), 'lo']);
+    colorInputs.push([b.color(gLook, 'High', () => C.hi, v => { C.hi = v; rebuild(); }), 'hi']);
+    b.slider(gLook, 'Opacity', 0.1, 1, 0.01, () => C.opacity, v => { C.opacity = v; mat.opacity = v; }, v => v.toFixed(2));
+    b.action(gLook, 'Palette', 'Flip blue / red', () => setPalette(palName === 'blue' ? 'red' : 'blue'));
+
+    const gBloom = b.group('Bloom');
+    b.slider(gBloom, 'Strength', 0, 2.5, 0.01, () => C.bloomStrength, v => C.bloomStrength = v, v => v.toFixed(2));
+    b.slider(gBloom, 'Radius', 0, 1.5, 0.01, () => C.bloomRadius, v => { C.bloomRadius = v; bloom.radius = v; }, v => v.toFixed(2));
+    b.slider(gBloom, 'Threshold', 0, 0.8, 0.01, () => C.bloomThreshold, v => { C.bloomThreshold = v; bloom.threshold = v; }, v => v.toFixed(2));
+    b.slider(gBloom, 'Pulse', 0, 0.5, 0.01, () => C.pulse, v => C.pulse = v, v => v.toFixed(2));
+    b.slider(gBloom, 'Cursor lift', 0, 1, 0.01, () => C.lift, v => C.lift = v, v => v.toFixed(2));
+
+    const gField = b.group('Field');
+    b.slider(gField, 'Density', 400, 8000, 100, () => C.vol, v => { C.vol = v | 0; rebuild(); }, v => v.toFixed(0));
+    b.slider(gField, 'Hollowness', 0.5, 8, 0.1, () => C.hollow, v => { C.hollow = v; rebuild(); }, v => v.toFixed(1));
+    b.slider(gField, 'Edge strokes', 0, 60, 1, () => C.edgePer, v => { C.edgePer = v | 0; rebuild(); }, v => v.toFixed(0));
+    b.slider(gField, 'Stroke length', 0.3, 3, 0.05, () => C.lenScale, v => { C.lenScale = v; rebuild(); }, v => v.toFixed(2));
+    b.slider(gField, 'Vertical share', 0, 1, 0.01, () => C.vShare, v => { C.vShare = v; rebuild(); }, v => v.toFixed(2));
+    b.action(gField, 'Field', 'Reseed', () => rebuild());
+
+    const gMot = b.group('Motion');
+    b.slider(gMot, 'Spin', 0, 0.02, 0.0005, () => C.spinSpeed, v => C.spinSpeed = v, v => v.toFixed(4));
+    b.slider(gMot, 'Wobble', 0, 0.5, 0.01, () => C.wobble, v => C.wobble = v, v => v.toFixed(2));
+    b.slider(gMot, 'Parallax X', 0, 2, 0.05, () => C.parX, v => C.parX = v, v => v.toFixed(2));
+    b.slider(gMot, 'Parallax Y', 0, 2, 0.05, () => C.parY, v => C.parY = v, v => v.toFixed(2));
+    b.slider(gMot, 'Tilt X', -1.5, 1.5, 0.01, () => C.baseRX, v => C.baseRX = v, v => v.toFixed(2));
+    b.slider(gMot, 'Tilt Y', -3, 3, 0.01, () => C.baseRY, v => C.baseRY = v, v => v.toFixed(2));
+    b.slider(gMot, 'Camera Z', 3, 16, 0.1, () => C.camZ, v => { C.camZ = v; applyView(); }, v => v.toFixed(1));
+
+    const gView = b.group('View');
+    viewInputs.zoom = b.slider(gView, 'Zoom', 0.2, 8, 0.01, () => view.zoom, v => { view.zoom = v; applyView(); }, v => v.toFixed(2) + '×');
+    viewInputs.x = b.slider(gView, 'Pan X', -2000, 2000, 1, () => view.x, v => { view.x = v; applyView(); }, v => v.toFixed(0) + ' px');
+    viewInputs.y = b.slider(gView, 'Pan Y', -2000, 2000, 1, () => view.y, v => { view.y = v; applyView(); }, v => v.toFixed(0) + ' px');
+    b.action(gView, 'Wheel · drag · 0', 'Reset view', resetView);
+  },
+  settings: () => ({ ...C, palette: palName, view: { ...view } }),
+  png: { name: () => `eigen-line-fields-box-${palName}`, capture: exportPNG },
+});
+</script>
+</body>
+</html>

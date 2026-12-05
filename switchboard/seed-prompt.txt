@@ -1,0 +1,36 @@
+Build "Switchboard": a 1-bit animated field of marks wired to each other, in Canvas 2D with your own rasteriser, no libraries, one HTML file plus one engine script.
+
+What it looks like
+- A flat grey ground (#c8c8c8) and near-black ink (#0a0a0a). About 20 solid rectangles ("marks") of different sizes float across the field. Every pair of marks is joined by a straight wire. The whole picture is rasterised on a coarse grid (the field is 150 units tall, upscaled with nearest-neighbour), so wires come out as stair-stepped dotted lines and crossings darken.
+- Nothing is 3D. Wires that should read as "far" are thinner: each wire carries a weight, and the dither turns low weight into sparse stipple.
+
+The laws that make it look right (measured from the reference loop)
+- Every mark moves at ONE constant speed, 60 units per second, on its own circle. The variety comes from curvature (each mark has its own constant turn rate, so radius = speed ÷ turn rate), never from pace.
+- A median mark is 15 × 9 units, 7.5% of a 200-unit-wide field. Sizes vary per mark (variance control) but stay constant over time.
+- Ink coverage of a frame sits between 16% and 32%.
+
+How to draw it
+- Accumulate marks and wires into one Float32 coverage field, then run a single pass that turns coverage into ink through a dither: flat threshold, Bayer 2×2, 4×4 or 8×8, white noise, or scanlines. A "tone" render skips the threshold; invert swaps ink and ground. The pixel size (1–10 units) is the upscale.
+- Wire weight decides how much coverage a wire lays down. Offer weight rules: even, random, short-is-heavy, long-is-heavy, depth, motion.
+
+Controls to expose
+- Compose: preset, mark shape (rect, square, dot, ring, cross, bar, chip, tick), mark count, size, variance, seed with Reseed, ground and ink colours, Randomise.
+- Wiring: rule (all pairs, within reach, k nearest, one chain, hubs, Gabriel), span cap, route (direct, step, elbow, arc), weight rule, spread.
+- Motion: logic (orbit, wander, flock, relax, orrery, lissajous, lattice, stream), speed, loop length, "close the loop" (round every period to a whole number of loops so a recording loops cleanly).
+- Signal: a lit run that travels along each wire, showing direction.
+- Grain: dither mode, pixel size, bit or tone render, invert.
+- Bounds: free, bounce, wrap or gather at the edges.
+- Cursor: attract, repel or lift the marks near it, with radius and force.
+
+Presets that change the logic, not only the look:
+- Field (default): 20 rects, orbit, all pairs, direct routes, random weight, Bayer 4×4, pixel 4.
+- Circuit: 26 chips, lattice motion, 3 nearest, step routes, even weight, a travelling signal, flat dither, pixel 3.
+- Constellation: 34 dots, wander, within reach, short-is-heavy, tone render, Bayer 8×8, pixel 2.
+- Diagram: 16 rects, relax (springs on the wires, marks repel, the board settles), Gabriel wiring, elbow routes, flat dither.
+- Swarm: 44 ticks, flock gathering in, 2 nearest, weight by motion, noise dither.
+- Orrery: 24 rings around 2 hubs, orrery motion, arc routes, weight by depth.
+- Weave: 18 bars, lissajous, all pairs, arc routes, long-is-heavy, Bayer 2×2.
+
+Make orbit, orrery and lissajous closed-form functions of time so you can scrub, export any frame at any size and record a seamless loop. Export PNG at 2048/4096/8192 by re-rendering into an offscreen canvas.
+
+Credit: the grammar was measured from an unattributed 1-bit loop on are.na (block 29902508). Use none of its frames or colours.

@@ -1,0 +1,31 @@
+Build a live wind-and-smoke effect for a web page: a real-time GPU fluid simulation in plain WebGL (WebGL2 with a WebGL1 fallback), no libraries, one HTML file plus one script.
+
+What it looks like
+- A rectangle (default 2:1) filled with a ground colour. From an emitter at the bottom-left corner a strong wind blows smoke of a second colour to the right along the floor. The jet hits the right wall, climbs it and returns along the ceiling, so the whole box turns into one large slow vortex with a soft gradient edge. Default colours: smoke #F61515 on a white ground.
+- Moving the cursor over it pushes the air.
+
+The solver (Jos Stam "stable fluids", the way Pavel Dobryakov's WebGL-Fluid-Simulation does it)
+- Half-float ping-pong framebuffers: density (RGBA), velocity (RG), pressure (RG), plus single buffers for divergence and curl. Fall back to manual bilinear filtering when linear float filtering is missing.
+- Each frame, in fragment shaders over a full-screen quad:
+  1. splat: add a Gaussian exp(-d²/radius) of velocity and of density at the emitter (correct d.x for aspect);
+  2. advect velocity, then density, along velocity (semi-Lagrangian), each multiplied by a dissipation factor;
+  3. optional buoyancy: velocity.y += buoyancy × density × dt;
+  4. curl, then vorticity confinement scaled by a curl strength;
+  5. divergence (reflect velocity at the walls);
+  6. pressure: decay the old pressure ×0.8, then N Jacobi iterations;
+  7. subtract the pressure gradient;
+  8. display: mix(ground, smoke, clamp(density × gain)).
+- Clamp dt to 1/60 s. Size the simulation grid from the chosen aspect and a resolution (long edge 256–1024), never from the window, so resizing the page does not reset the weather. Express the wind in grid units per second: speed = strength × 2 × gridWidth, direction as an angle.
+
+Defaults that give the look above
+strength 1.15, direction 0°, buoyancy 0, emitter (0, 0), emitter radius 0.09, density added per frame 0.9, curl 4 (low: one big vortex, not small swirls), density dissipation 0.9925, velocity dissipation 0.99955, 24 pressure iterations, grid long edge 768.
+
+Other moods from the same engine
+- clouds: white smoke on #F61515, strength 0.3, direction -1.5°, curl 12, radius 0.12, density dissipation 0.991, velocity dissipation 0.9992, 16 iterations.
+- plume: emitter (0.5, 0.02) blowing up (90°) at strength 0.12, radius 0.006, amount 0.14, buoyancy 40, curl 24, off-white on near-black.
+- drip: emitter (0.5, 0.92) blowing down at strength 0.05, radius 0.003, amount 0.12, buoyancy -80, curl 34.
+
+Controls to expose
+wind strength, direction, buoyancy; emitter position (x, y in 0–1), size, amount; curl, smoke lifetime, momentum, pressure steps, resolution, speed; smoke colour, ground colour, density gain; cursor stir on/off and force; aspect; a Clear button that empties the field; pause; export PNG of the current frame at any size by redrawing the display pass into a larger canvas.
+
+Credit the effect as a study of the internet.dev header cloud, and the solver as after Pavel Dobryakov's WebGL-Fluid-Simulation (MIT).

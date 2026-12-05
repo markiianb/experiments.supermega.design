@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="supermega-instrument-release" content="0.1.0-12fb065f84fe" />
+<title>SUPERMEGA — Line Fields</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='2' y='2' width='12' height='12' fill='%23f61515'/%3E%3C/svg%3E" />
+<link rel="stylesheet" href="../_kit/releases/0.1.0-12fb065f84fe/instrument.css" />
+<link rel="stylesheet" href="../_system/experiment-host.css" />
+<style>
+  /* The surface starts BELOW the fixed chrome. The selector carries
+     body[data-system] because the host sheet pins inset:0 at that specificity. */
+  .stage{position:fixed;inset:0;overflow:hidden;background:#0a0a0a;touch-action:none}
+  body[data-system="instrument"] .stage.instrument-renderer-surface{inset-block-start:var(--instrument-chrome-height)}
+  body[data-system="instrument"][data-instrument-embed="true"] .stage.instrument-renderer-surface{inset-block-start:0}
+  @media (max-width: 767px){
+    body[data-system="instrument"][data-controls="visible"] .stage.instrument-renderer-surface{inset-inline-end:0}
+  }
+  .stage canvas{display:block;cursor:crosshair;outline:none}
+  .stage[data-framed="1"] canvas{box-shadow:0 0 0 1px rgba(127,127,127,.35)}
+  .stage[data-drop="over"] canvas{box-shadow:0 0 0 2px #f61515}
+  body[data-lf-drag="1"] .stage canvas{cursor:grabbing}
+  .lf-unavailable{position:absolute;inset:0;display:grid;place-content:center;text-align:center;font-family:var(--instrument-font-mono);font-size:var(--instrument-font-size-label);letter-spacing:.08em;text-transform:uppercase;color:#fff;opacity:.7;padding:2rem}
+  #credit a{color:inherit;text-decoration:underline;text-underline-offset:2px}
+</style>
+<script src="/c.js" defer></script>
+</head>
+<body data-system="instrument" data-instrument-release="0.1.0-12fb065f84fe" data-instrument-polarity="ink" data-instrument-grid="off" data-instrument-grain="off" data-instrument-density="normal" data-instrument-motion="system" data-controls="visible">
+  <script>if(new URLSearchParams(location.search).get('instrument-embed')==='1')document.body.dataset.instrumentEmbed='true';</script>
+
+  <section class="stage instrument-renderer-surface" id="stage">
+    <canvas id="c" tabindex="0" aria-label="Line Fields: a volume of glowing strokes bounded by a shape, turning slowly. Move the pointer to orbit it and brighten the strokes near the cursor. Drag pans the camera; drop an SVG to extrude it."></canvas>
+  </section>
+
+  <header class="instrument-renderer-chrome">
+    <div class="instrument-renderer-chrome-zone experiment-brand"><span class="experiment-brand-mark" aria-hidden="true"></span><a data-crumb="root" href="https://supermega.design">SUPERMEGA</a><span class="experiment-brand-sep" aria-hidden="true">/</span><a href="../">EXPERIMENTS</a><span class="experiment-brand-sep" aria-hidden="true">/</span><span class="experiment-brand-here">LINE FIELDS</span></div>
+    <div class="instrument-renderer-chrome-zone instrument-renderer-chrome-zone--middle"><span id="credit" title="Study of two EigenCloud line loops (June 2026), shipped there as MP4s. The composition, density, and glow were measured from the videos; the shapes, the engine, the colours, and the instrument are ours. Their video does not ship.">Glowing strokes fill a shape and turn in one seamless loop. Study of <a href="https://www.eigencloud.xyz/" target="_blank" rel="noreferrer">EigenCloud</a>'s line loops, in code.</span></div>
+    <div class="instrument-renderer-chrome-zone instrument-renderer-chrome-zone--end"><span class="instrument-renderer-meta">EX-LINE-01</span><button type="button" class="instrument-action" id="b-defaults" title="Restore configuration defaults">Defaults</button><button class="instrument-action" id="toggle" type="button">Controls</button></div>
+  </header>
+
+  <aside class="instrument-renderer-panel" id="panel" aria-label="Line Fields controls"></aside>
+
+  <div class="instrument-material-grid" aria-hidden="true"></div><div class="instrument-material-grain" aria-hidden="true"></div>
+
+<script src="../_kit/releases/0.1.0-12fb065f84fe/instrument-runtime.js"></script>
+<script src="../_system/adapters/adapter-core.js"></script>
+<script src="../_system/adapters/eigen-line-fields.js"></script>
+<script src="../_system/shell/panel.js"></script>
+<script src="../_system/shell/applicability.js"></script>
+<script src="../_system/shell/state.js"></script>
+<script src="../_system/shell/export.js"></script>
+<script src="../_system/shell/video.js"></script>
+<script src="../_system/shell/viewport.js"></script>
+<script src="../_system/shell/timeline.js"></script>
+<script src="../_system/shell/tool.js"></script>
+<script src="../orthograph/ortho-core.js"></script>
+<script src="line-core.js"></script>
+
+<script>
+/* =============================================================================
+   Line Fields — page glue.
+
+   The engine owns the WebGL canvas; the adapter owns the configuration; the
+   shell owns the panel, the state, the export, the stage and the clock. What is
+   left here: the artboard each Frame choice makes, the pointer and the camera
+   drag (engine input, never configuration), an SVG dropped on the stage, and
+   the two files the shell's Export does not write — a GIF and a standalone page.
+   ========================================================================== */
+(() => {
+  const A = window.SUPERMEGA_INSTRUMENT_ADAPTERS.eigenLineFields;
+  const L = window.SUPERMEGA_LINE_FIELDS;
+  const GIF = window.SUPERMEGA_LINE_FIELDS_GIF;
+  const shell = window.SUPERMEGA_INSTRUMENT_SHELL;
+  const canvas = document.getElementById('c');
+  const stage = document.getElementById('stage');
+
+  // The adapter applies a configuration while the shell is still booting,
+  // before the rest of this file exists: every slot it reaches for is a `let`.
+  let sayStatus = null;
+  let controller = null;
+  let viewport = null;
+  let timeline = null;
+  const engine = L.createEngine(canvas, { external: true, onFrame: () => { if (sayStatus) sayStatus(); } });
+  if (!engine.available) {
+    const note = document.createElement('div');
+    note.className = 'lf-unavailable';
+    note.textContent = 'Line Fields needs WebGL2. This browser did not provide it.';
+    stage.append(note);
+  }
+
+  /* ---------- the artboard ----------
+     Frame is the tool's own aspect field. "Stage" is the room the stage has,
+     an aspect is the largest frame of that shape inside it — so the picture
+     sits at 100% with strokes at their authored width, the way it always did.
+     The artboard lives in the shell's Setup Width × Height, which a person may
+     also type; a size they typed is kept until they pick another Frame. */
+  const MARGIN = 24;
+  const room = () => ({ height: (stage.clientHeight || 600) - MARGIN * 2, width: (stage.clientWidth || 800) - MARGIN * 2 });
+  let wrote = null;
+  let lastFrame = null;
+  const boardNow = () => ({
+    height: Number(controller && controller.shellState.get('canvas.height')) || 900,
+    width: Number(controller && controller.shellState.get('canvas.width')) || 1600,
+  });
+  const syncBoard = (frame, force) => {
+    if (!controller) return;
+    const now = boardNow();
+    if (!force && wrote && (now.width !== wrote.width || now.height !== wrote.height)) return;
+    const next = L.artboardFor(frame, room());
+    wrote = next;
+    if (now.width !== next.width) controller.shellState.set('canvas.width', next.width);
+    if (now.height !== next.height) controller.shellState.set('canvas.height', next.height);
+  };
+  // The loop is the transport's duration: one value, two rows that agree.
+  let liveLoop = null;
+  const syncDuration = (loop) => {
+    liveLoop = loop;
+    if (controller && Number(controller.shellState.get('timeline.duration')) !== loop) controller.shellState.set('timeline.duration', loop);
+  };
+  const paintGround = (c) => {
+    const light = L.luminance(c.ground) > 0.35;
+    stage.style.background = c.ground;
+    stage.style.setProperty('--lf-ink', light ? '#111' : '#fff');
+    stage.dataset.framed = c.frame === 'stage' ? '0' : '1';
+    document.body.dataset.instrumentPolarity = light ? 'light' : 'ink';
+  };
+
+  const fileStem = (c) => `line-fields-${c.shape}-${c.seed}`;
+  const createArtifact = (format, payload) => {
+    const c = adapter.getConfiguration();
+    if (format === 'html') {
+      const html = L.exportHTML(c);
+      return { mimeType: 'text/html', dataUrl: 'data:text/html;charset=utf-8,' + encodeURIComponent(html), filename: `${fileStem(c)}.html`, bytes: html.length };
+    }
+    if (!engine.available) throw new Error('No renderer is available to export.');
+    const b = boardNow();
+    const edge = payload && Number.isFinite(Number(payload.longEdge)) ? Number(payload.longEdge)
+      : Math.max(b.width, b.height) * (payload && Number(payload.scale) > 0 ? Number(payload.scale) : 2);
+    const size = shell.exportSize(b, edge);
+    return { ...engine.exportImage(size.width, size.height, page.time()), filename: `${fileStem(c)}-${size.width}.png` };
+  };
+
+  /* ---------- GIF: one loop, frame by frame, off the transport ---------- */
+  let gifBusy = false;
+  const recordGif = async () => {
+    if (gifBusy || !engine.available) return { busy: true };
+    gifBusy = true;
+    const c = adapter.getConfiguration();
+    const fps = Math.min(12, Math.max(4, Math.floor(240 / c.loop)));
+    const count = Math.max(2, Math.round(c.loop * fps));
+    const b = boardNow();
+    const w = Math.min(640, b.width), h = Math.max(48, Math.round((w * b.height) / b.width));
+    const scratch = document.createElement('canvas'); scratch.width = w; scratch.height = h;
+    const g2 = scratch.getContext('2d', { willReadFrequently: true });
+    const frames = [];
+    try {
+      for (let i = 0; i < count; i++) {
+        engine.renderTo(g2, w, h, (i / count) * c.loop);
+        frames.push(GIF.quantize(g2.getImageData(0, 0, w, h).data, w));
+        if (i % 6 === 5) { controller.status(`GIF ${Math.round((i / count) * 100)}%`, 'active'); await new Promise((r) => requestAnimationFrame(r)); }
+      }
+      controller.status('Encoding the GIF…', 'active');
+      await new Promise((r) => requestAnimationFrame(r));
+      const bytes = GIF.encode(frames, w, h, Math.round(100 / fps));
+      shell.download(new Blob([bytes], { type: 'image/gif' }), `${fileStem(c)}-loop.gif`, document);
+      controller.status(`Saved a ${w}×${h} GIF, ${count} frames`, 'neutral');
+      return { frames: count, height: h, width: w };
+    } catch (err) {
+      console.error('[line-fields] gif', err);
+      controller.status('The GIF failed.', 'alert');
+      return { error: String(err) };
+    } finally { gifBusy = false; said = ''; }
+  };
+  const download = (format) => {
+    if (format === 'html') {
+      const c = adapter.getConfiguration();
+      shell.download(new Blob([L.exportHTML(c)], { type: 'text/html' }), `${fileStem(c)}.html`, document);
+      controller.status('Saved a standalone HTML page', 'neutral');
+      return { format: 'html' };
+    }
+    return recordGif();
+  };
+
+  const schema = A.schema;
+  const adapter = A.create({
+    applyConfiguration: (c) => {
+      if (engine.available) engine.setConfig(c);
+      paintGround(c);
+      if (c.frame !== lastFrame) { const first = lastFrame === null; lastFrame = c.frame; if (!first) syncBoard(c.frame, true); }
+      syncDuration(c.loop);
+    },
+    createArtifact,
+    download,
+    hideControls: () => controller.setControls(false),
+    pause: () => { if (timeline) timeline.transport.pause(); return { paused: true }; },
+    random: Math.random,
+    resume: () => { if (timeline) timeline.transport.play(); return { paused: false }; },
+    showControls: () => controller.setControls(true),
+  });
+
+  if (engine.available) engine.setConfig(adapter.getConfiguration());
+
+  /* ---------- the stage, the panel, the modules ---------- */
+  const page = {
+    bounds: boardNow,
+    duration: () => adapter.getConfiguration().loop,
+    // The engine paints its own ground, so the shell never fills one here.
+    renderFrame: (ctx, width, height, time) => engine.renderTo(ctx, width, height, time),
+    resize: (width, height, cssWidth, cssHeight) => engine.resizeTo(width, height, cssWidth, cssHeight),
+    speed: () => 1,
+    time: () => (timeline ? timeline.transport.time() : 0),
+  };
+
+  // The camera's reset is the page's verb; the schema names it as a hook.
+  const pan = { x: 0, y: 0 };
+  (shell.hooks || (shell.hooks = {}))['line.resetView'] = () => {
+    pan.x = 0; pan.y = 0; engine.setPan(0, 0);
+    adapter.configure({ zoom: 1 });
+    return { zoom: 1 };
+  };
+
+  const tool = shell.mountTool({
+    adapter,
+    canvas,
+    defaults: () => A.defaults,
+    normalize: A.normalize,
+    onFrame: (transport) => engine.setClock(transport.time()),
+    page,
+    panel: document.getElementById('panel'),
+    schema,
+    stage,
+  });
+  controller = tool.controller;
+  viewport = tool.viewport;
+  timeline = tool.timeline;
+  // No vector path: a field of glowing strokes is a raster.
+  if (controller.setRowOptions) controller.setRowOptions('export.format', ['png', 'jpg']);
+
+  // Typing a duration in Transport is typing the loop.
+  controller.shellState.subscribe((key, value) => {
+    // Compared with the loop just applied, not getConfiguration(): this also
+    // fires from inside an apply, before the adapter has stored the new value.
+    if (key === 'timeline.duration' && liveLoop !== null && Number(value) !== liveLoop) adapter.configure({ loop: Number(value) });
+  });
+
+  let said = '';
+  sayStatus = () => {
+    if (gifBusy) return;
+    const c = adapter.getConfiguration();
+    const s = engine.available ? engine.getState() : { strokes: 0 };
+    const label = !engine.available ? 'NO WEBGL2' : timeline.transport.playing() ? 'LIVE' : 'HELD';
+    const line = `${label} · ${s.strokes} STROKES${s.outlines ? ` · ${s.outlines} OUTLINES` : ''} · ${s.paint ? 'PAINT' : 'GLOW'}${s.float === false ? ' · LDR' : ''}`;
+    // reportLoad and status write the same strip: an unchanged line writes nothing.
+    if (line === said) return;
+    said = line;
+    // The shell owns the notice past the schema's budget; the tool says what it draws.
+    const load = controller.reportLoad(s.strokes);
+    controller.status(`${line}${load && load.over ? ` — past ${load.budget}` : ''}`, !engine.available || (load && load.over) ? 'alert' : 'active');
+  };
+
+  document.getElementById('b-defaults').addEventListener('click', () => { adapter.execute('reset-configuration'); shell.hooks['line.resetView'](); });
+
+  /* ---------- the pointer is engine input, never configuration ----------
+     Move orbits and brightens; a plain drag pans the camera (the stage pans
+     with Alt-drag and the wheel, which are the viewport's); double-click
+     resets the camera. */
+  let drag = null;
+  const zoomScale = () => (viewport ? viewport.get().zoom / 100 : 1);
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.altKey) return;
+    drag = { id: e.pointerId, moved: false, x: e.clientX, y: e.clientY };
+    canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (engine.available) engine.pointerMove(e.clientX, e.clientY);
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved) { if (Math.hypot(dx, dy) < 3) return; drag.moved = true; document.body.dataset.lfDrag = '1'; }
+    drag.x = e.clientX; drag.y = e.clientY;
+    pan.x += dx / zoomScale(); pan.y += dy / zoomScale();
+    engine.setPan(pan.x, pan.y);
+  }, { passive: true });
+  const endDrag = (e) => { if (drag && e.pointerId === drag.id) { drag = null; delete document.body.dataset.lfDrag; } };
+  canvas.addEventListener('pointerup', endDrag);
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('pointerleave', () => engine.pointerLeave());
+  canvas.addEventListener('dblclick', (e) => { e.preventDefault(); shell.hooks['line.resetView'](); });
+
+  // 1–7 pick a shape with the pose it reads best in; the panel's own keys are the shell's.
+  addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const t = event.target;
+    if (t instanceof HTMLElement && (t.matches('input, select, textarea') || t.isContentEditable)) return;
+    if (/^[1-7]$/.test(event.key)) { const shape = A.SHAPES[Number(event.key) - 1]; adapter.configure({ shape, ...L.poseFor(shape) }); }
+  });
+
+  /* ---------- an SVG dropped (or pasted) on the stage becomes the mark ----------
+     Orthograph's parser flattens every outline (curves, transforms, rects,
+     circles) into points; the page hands the engine a flat M/L/Z path through
+     configure, so the mark travels with the link, Copy setup and the HTML. The
+     panel's Mark path row shows and edits that same path. */
+  const ORTHO = window.ORTHOGRAPH_CORE;
+  const simplify = (pts, eps) => {
+    if (pts.length < 3) return pts;
+    const a = pts[0], b = pts[pts.length - 1], Ln = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let idx = -1, max = 0;
+    for (let i = 1; i < pts.length - 1; i++) { const q = pts[i]; const d = Ln === 0 ? Math.hypot(q[0] - a[0], q[1] - a[1]) : Math.abs((b[0] - a[0]) * (a[1] - q[1]) - (a[0] - q[0]) * (b[1] - a[1])) / Ln; if (d > max) { max = d; idx = i; } }
+    if (max > eps) { const l = simplify(pts.slice(0, idx + 1), eps), r = simplify(pts.slice(idx), eps); return l.slice(0, -1).concat(r); }
+    return [a, b];
+  };
+  const flattenSvg = (text) => {
+    if (!ORTHO) throw new Error('No SVG parser on this page');
+    let subs = ORTHO.parseSVGDocument(text, 0.6);
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const sp of subs) for (const [x, y] of sp.points) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+    const span = Math.max(maxX - minX, maxY - minY) || 1;
+    if (span < 200) subs = ORTHO.parseSVGDocument(text, span / 400); // a tiny viewBox needs a finer flatten
+    const eps = span / 900;
+    const outlines = [];
+    for (const sp of subs) {
+      let pts = sp.points;
+      if (pts.length > 2 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts = pts.slice(0, -1);
+      if (pts.length < 3) continue;
+      pts = simplify(pts.concat([pts[0]]), eps).slice(0, -1);
+      if (pts.length >= 3) outlines.push('M' + pts.map((q) => `${+q[0].toFixed(2)} ${+q[1].toFixed(2)}`).join('L') + 'Z');
+    }
+    return outlines.join('');
+  };
+  const loadSvg = (text, label) => {
+    if (typeof text !== 'string' || !/<(svg|path)\b/i.test(text)) { controller.status('Not an SVG', 'alert'); return { loaded: false, reason: 'not-svg' }; }
+    let mark = '';
+    try { mark = flattenSvg(text); } catch (err) { console.error('[line-fields] svg', err); }
+    if (!mark) { controller.status('No outlines found in that SVG', 'alert'); return { loaded: false, reason: 'no-outlines' }; }
+    const c = adapter.configure({ shape: 'mark', mark, ...(adapter.getConfiguration().shape === 'mark' ? {} : L.poseFor('mark')) });
+    if (c.mark !== mark) { controller.status('That SVG is too complex to extrude', 'alert'); return { loaded: false, reason: 'too-long' }; }
+    const outlines = engine.available ? engine.getState().outlines : (mark.match(/M/g) || []).length;
+    said = '';
+    controller.status(`${String(label || 'Pasted').slice(0, 22)} · ${outlines} outline${outlines === 1 ? '' : 's'}`, 'active');
+    return { loaded: true, outlines, source: label || 'pasted' };
+  };
+  stage.addEventListener('dragover', (e) => { e.preventDefault(); stage.dataset.drop = 'over'; });
+  stage.addEventListener('dragleave', () => { delete stage.dataset.drop; });
+  stage.addEventListener('drop', (e) => {
+    e.preventDefault(); delete stage.dataset.drop;
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!file) return;
+    if (!/\.svg$/i.test(file.name) && file.type !== 'image/svg+xml') { controller.status('SVG only', 'alert'); return; }
+    file.text().then((text) => loadSvg(text, file.name.replace(/\.svg$/i, '')));
+  });
+  document.addEventListener('paste', (e) => {
+    const t = e.target;
+    if (t instanceof HTMLElement && (t.matches('input, textarea') || t.isContentEditable)) return;
+    const text = e.clipboardData && e.clipboardData.getData('text/plain');
+    if (text && /<svg\b/i.test(text)) { e.preventDefault(); loadSvg(text, 'Pasted SVG'); }
+  });
+
+  /* ---------- boot ---------- */
+  const instrumentState = window.SUPERMEGA_INSTRUMENT.createState();
+  instrumentState.appearance.grain = false;
+  instrumentState.shell.overviewVisible = false;
+  window.LINE_FIELDS_MATERIALS = window.SUPERMEGA_INSTRUMENT.enhance(document.body, instrumentState);
+  window.LINE_FIELDS_ADAPTER = adapter;
+  window.LINE_FIELDS_ENGINE = engine;
+  window.LINE_FIELDS_CUTS = A.CUTS;
+  window.LINE_FIELDS_LOAD_SVG = loadSvg;
+  window.LINE_FIELDS_RECORD_GIF = recordGif;
+  window.LINE_FIELDS_SHELL = { controller, timeline, viewport };
+  if (window.parent !== window) window.LINE_FIELDS_BRIDGE = window.SUPERMEGA_INSTRUMENT_ADAPTERS.core.installBridge(adapter);
+
+  // Old deep links keep working: ?cut=paper, ?red, and the ?c= a Copy link wrote
+  // before the shell owned links. The shell's own ?preset=paper does the same.
+  const params = new URLSearchParams(location.search);
+  const legacy = {};
+  if (params.get('red') !== null) Object.assign(legacy, A.CUTS.signal);
+  if (params.has('c')) { try { Object.assign(legacy, JSON.parse(decodeURIComponent(escape(atob(params.get('c').replace(/-/g, '+').replace(/_/g, '/')))))); } catch (err) { console.warn('[line-fields] ?c= is not a configuration', err); } }
+  if (A.CUTS[params.get('cut')]) Object.assign(legacy, A.CUTS[params.get('cut')]);
+  if (Object.keys(legacy).length) adapter.configure(legacy);
+
+  const c0 = adapter.getConfiguration();
+  lastFrame = c0.frame;
+  paintGround(c0);
+  syncBoard(c0.frame, true);
+  syncDuration(c0.loop);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => syncBoard(adapter.getConfiguration().frame, false)).observe(stage);
+  viewport.fit();
+  if (engine.available) engine.start();
+  sayStatus();
+  window.LINE_FIELDS_READY = true;
+})();
+</script>
+</body>
+</html>

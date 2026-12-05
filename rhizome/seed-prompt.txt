@@ -1,0 +1,29 @@
+Build "Rhizome": paint a root and mycelium network with the cursor, finished as a dry ink stamp. Canvas 2D, no libraries, one HTML file plus one engine script.
+
+What it looks like
+- On a warm off-white ground (#f4f1e6), thin dark olive-green roots (#3a4a2f). A main root follows the path you draw; around and below it, fine roots hang and spread downward like a root system under a soil line. Tips curl into small spirals. Where you hold the cursor still, a dense tuft of fine mycelial hairs appears. The lines look printed rather than vector-clean: slightly fused where they touch, slightly broken like dry brush.
+
+How it grows (live and incremental, a few steps per frame)
+- Main root: each pointer step adds a node that follows the stroke, with a little wander.
+- Soil: per pointer step, sow attractor points in a band below and around the stroke (spread ~95 px wide, down to a soil depth of ~460 px, a small share above the stroke).
+- Space colonization: every attractor pulls its nearest node within a reach (~57 px); each pulled node grows one short segment toward the average direction of its attractors, with a gravity bias downward (~0.4); an attractor dies once a node reaches it. Cap the total attractors with a density control (~1550).
+- Dwelling: if the pointer stays in one place, sow a ring of fine attractors, extend the nearby tips and add short hairs.
+- Settled tips curl into logarithmic spirals.
+- When the cursor is still, an auto-draw pen paints instead and yields the moment the person moves: arc (a travelling sweep that lays a horizontal root band across the frame), wander, scribble, spiral, or off. Seed every random choice so a field is reproducible.
+
+The ink stamp (what makes it read as ink)
+- Draw the skeleton at 4× supersample with tapered line width (thicker at the main root).
+- Blur it, then threshold the alpha: a low cut fuses nearby strokes into wet bleed, a high cut erodes them into dry-brush breaks. Recolour everything to one ink over the ground.
+- For a large print, render in overlapping tiles (overlap wider than the blur) so the 4× buffer never exceeds browser limits, then stitch.
+
+Controls to expose
+- Compose: preset, auto-draw pattern, seed with Reseed, Randomise, Replay.
+- Growth: density, spread, soil depth, reach, gravity, wander.
+- Form: scale, main root weight, line weight, taper, coil, mycelium.
+- Motion: auto-draw speed, pause.
+- Print: ink stamp strength, line breaks, export size.
+- Ink: ink and ground colours.
+
+Presets: Emergence (default), Neural (scribble, denser, finer, cooler ink), Canopy (arc, deeper soil, heavier main root), Ink (wander, darker ink, stronger stamp and breaks), Frost (wander, sparse, pale ink on near-white).
+
+Credit: a study of the emergence.com hero. Rebuild the behaviour from this description; use none of its code.

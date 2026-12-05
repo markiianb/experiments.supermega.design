@@ -291,7 +291,10 @@
 			choices: [2048, 4096, 8192], defaultValue: 4096, label: "Resolution", type: "enum", unit: " px",
 		}, "shell"));
 		const items = [
-			{ hook: "export.image", id: "shell-export-image", label: "Export", variant: "glass" },
+			// The kit's glass action is a measured 24 px icon button; a text label
+			// inside it squashed Export to a square. The primary tone is the kit's
+			// emphasised text action, sized like its neighbours.
+			{ hook: "export.image", id: "shell-export-image", label: "Export", tone: "primary" },
 			{ hook: "export.copyImage", id: "shell-copy-image", label: "Copy image" },
 			{ hook: "export.copySetup", id: "shell-copy-setup", label: "Copy setup" },
 		];
@@ -616,6 +619,7 @@
 			const disabled = item.hook && !hooks[item.hook];
 			const button = el("button", {
 				class: "instrument-action",
+				"data-instrument-tone": item.tone || null,
 				"data-shell-action": item.id,
 				disabled: disabled || null,
 				title: disabled ? `${item.label} arrives with the ${String(item.hook).split(".")[0]} module.` : item.title || null,
@@ -824,14 +828,7 @@
 			}
 			if (row.row === "actions") {
 				return el("div", { class: "instrument-renderer-stack" }, [
-					el("div", { class: "instrument-renderer-actions" }, row.items.map((item) => (item.variant === "glass"
-						? el("span", { class: "instrument-action-glass-wrap" }, [
-							el("button", { class: "instrument-action-glass", "data-shell-action": item.id, type: "button" }, [
-								el("span", { class: "instrument-action-glass-content", text: item.label }),
-							]),
-							el("span", { "aria-hidden": "true", class: "instrument-action-glass-shadow" }),
-						])
-						: actionButton(item)))),
+					el("div", { class: "instrument-renderer-actions" }, row.items.map((item) => actionButton(item))),
 				]);
 			}
 			if (row.row === "swatches") {
